@@ -101,7 +101,7 @@
     <div id="setup-panel">
       <div class="row">
         <select id="provider">
-          <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
+          <option value="gemini">Google Gemini (gemini-3.5-flash-lite)</option>
           <option value="openai">OpenAI (gpt-4o-mini)</option>
         </select>
         <input type="password" id="api-key" placeholder="Paste your API key (stored in memory only)" />
@@ -140,7 +140,7 @@ Follow this exact 3-turn state machine:
   3. Incorrect Answers
   4. Recommendations for Review`;
 
-    let stage = 0;
+    let stage = 0; // 0 = idle, 1 = waiting Q1 answer, 2 = waiting Q2 answer, 3 = finished
     let history = [];
 
     function appendMessage(role, text) {
@@ -184,7 +184,7 @@ Follow this exact 3-turn state machine:
           parts: [{ text: m.content }]
         }));
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
