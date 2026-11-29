@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Business Interview Simulator</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --border: #e2e8f0;
+      --user-bg: #eff6ff;
+      --ai-bg: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      max-width: 760px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      line-height: 1.6;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      margin-bottom: 1.25rem;
+    }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.95rem; margin-bottom: 1.25rem; }
+    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    select, input, textarea {
+      width: 100%;
+      padding: 0.65rem 0.85rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    .row > select { flex: 1; min-width: 160px; }
+    .row > input { flex: 2; min-width: 240px; }
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary {
+      background: #e2e8f0;
+      color: var(--text);
+    }
+    button.secondary:hover { background: #cbd5e1; }
+    .status-badge {
+      display: inline-block;
+      background: #dbeafe;
+      color: #1e40af;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      margin-bottom: 1rem;
+    }
+    .message {
+      padding: 1rem;
+      border-radius: 10px;
+      margin-bottom: 1rem;
+      white-space: pre-wrap;
+    }
+    .message.interviewer { background: var(--ai-bg); border-left: 4px solid var(--primary); }
+    .message.candidate { background: var(--user-bg); border-left: 4px solid #64748b; }
+    .role-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>AI Business Interview Simulator</h1>
+    <p class="subtitle">Entry-Level AI Business Role Practice — 2 Questions + Structured Feedback</p>
+
+    <div id="setup-panel">
+      <div class="row">
+        <select id="provider">
+          <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
+          <option value="openai">OpenAI (gpt-4o-mini)</option>
+        </select>
+        <input type="password" id="api-key" placeholder="Paste your API key (stored in memory only)" />
+      </div>
+      <button id="start-btn" onclick="startInterview()">Start Interview</button>
+    </div>
+
+    <div id="interview-panel" class="hidden">
+      <div class="status-badge" id="stage-badge">Question 1 of 2</div>
+      <div id="transcript-box"></div>
+
+      <div id="input-area">
+        <textarea id="user-answer" rows="4" placeholder="Type your answer here..."></textarea>
+        <div style="margin-top: 0.75rem; display: flex; gap: 0.75rem;">
+          <button id="submit-btn" onclick="submitAnswer()">Submit Answer</button>
+        </div>
+      </div>
+
+      <div id="complete-area" class="hidden" style="margin-top: 1rem; display: flex; gap: 0.75rem;">
+        <button onclick="copyTranscript()">Copy Full Transcript</button>
+        <button class="secondary" onclick="resetSimulator()">Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SYSTEM_PROMPT = `You are a hiring manager conducting a brief screening interview for an entry-level business position involving AI.
+Your topics cover core AI concepts for business: how LLMs work, hallucinations, RAG, embeddings, vector databases, prompt vs. context engineering, AI agents, tool calling, MCP vs. APIs, deterministic rules vs. probabilistic AI, prompt injection, benchmarks, explainable AI, and selecting appropriate business AI use cases.
+
+Follow this exact 3-turn state machine:
+- Turn 1 (Start): Ask ONE clear, foundational question about AI in a business context. Do not include any preamble or extra questions.
+- Turn 2 (After Candidate's 1st Answer): Briefly acknowledge their answer in one sentence (do NOT give detailed feedback yet), then ask ONE moderately harder follow-up or second question testing applied business judgment with AI.
+- Turn 3 (After Candidate's 2nd Answer): Do NOT ask another question. Provide a comprehensive, structured evaluation with four headings:
+  1. Strengths
+  2. Knowledge Gaps
+  3. Incorrect Answers
+  4. Recommendations for Review`;
+
+    let stage = 0;
+    let history = [];
+
+    function appendMessage(role, text) {
+      const box = document.getElementById("transcript-box");
+      const div = document.createElement("div");
+      div.className = `message ${role === "interviewer" ? "interviewer" : "candidate"}`;
+      const label = document.createElement("div");
+      label.className = "role-label";
+      label.textContent = role === "interviewer" ? "Interviewer" : "Candidate (You)";
+      const body = document.createElement("div");
+      body.textContent = text;
+      div.appendChild(label);
+      div.appendChild(body);
+      box.appendChild(div);
+    }
+
+    async function callLLM(messages) {
+      const provider = document.getElementById("provider").value;
+      const apiKey = document.getElementById("api-key").value.trim();
+      if (!apiKey) throw new Error("Please enter an API key.");
+
+      if (provider === "openai") {
+        const res = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: "gpt-4o-mini",
+            messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
+            temperature: 0.5
+          })
+        });
+        if (!res.ok) throw new Error(`OpenAI API Error: ${res.status} ${await res.text()}`);
+        const data = await res.json();
+        return data.choices[0].message.content.trim();
+      } else {
+        const contents = messages.map(m => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }]
+        }));
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              contents
+            })
+          }
+        );
+        if (!res.ok) throw new Error(`Gemini API Error: ${res.status} ${await res.text()}`);
+        const data = await res.json();
+        return data.candidates[0].content.parts[0].text.trim();
+      }
+    }
+
+    async function startInterview() {
+      const startBtn = document.getElementById("start-btn");
+      startBtn.disabled = true;
+      startBtn.textContent = "Starting...";
+
+      try {
+        history = [{ role: "user", content: "Start the interview with Question 1." }];
+        const reply = await callLLM(history);
+        history.push({ role: "assistant", content: reply });
+
+        document.getElementById("setup-panel").classList.add("hidden");
+        document.getElementById("interview-panel").classList.remove("hidden");
+        document.getElementById("stage-badge").textContent = "Question 1 of 2";
+        appendMessage("interviewer", reply);
+        stage = 1;
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        startBtn.disabled = false;
+        startBtn.textContent = "Start Interview";
+      }
+    }
+
+    async function submitAnswer() {
+      const inputEl = document.getElementById("user-answer");
+      const answer = inputEl.value.trim();
+      if (!answer) return;
+
+      const submitBtn = document.getElementById("submit-btn");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Thinking...";
+
+      appendMessage("candidate", answer);
+      inputEl.value = "";
+
+      const promptSuffix =
+        stage === 1
+          ? "\n\n[Instruction: Acknowledge briefly without grading yet, and ask Question 2.]"
+          : "\n\n[Instruction: Provide the final structured feedback on both answers now.]";
+
+      history.push({ role: "user", content: answer + promptSuffix });
+
+      try {
+        const reply = await callLLM(history);
+        history.push({ role: "assistant", content: reply });
+        appendMessage("interviewer", reply);
+
+        if (stage === 1) {
+          stage = 2;
+          document.getElementById("stage-badge").textContent = "Question 2 of 2";
+        } else {
+          stage = 3;
+          document.getElementById("stage-badge").textContent = "Interview Complete — Feedback";
+          document.getElementById("input-area").classList.add("hidden");
+          document.getElementById("complete-area").classList.remove("hidden");
+        }
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Submit Answer";
+      }
+    }
+
+    function copyTranscript() {
+      const lines = [];
+      document.querySelectorAll("#transcript-box .message").forEach(el => {
+        const role = el.querySelector(".role-label").textContent;
+        const text = el.children[1].textContent;
+        lines.push(`${role}:\n${text}\n`);
+      });
+      navigator.clipboard.writeText(lines.join("\n---\n\n"));
+      alert("Complete interview transcript copied to clipboard!");
+    }
+
+    function resetSimulator() {
+      stage = 0;
+      history = [];
+      document.getElementById("transcript-box").innerHTML = "";
+      document.getElementById("interview-panel").classList.add("hidden");
+      document.getElementById("input-area").classList.remove("hidden");
+      document.getElementById("complete-area").classList.add("hidden");
+      document.getElementById("setup-panel").classList.remove("hidden");
+    }
+  </script>
+</body>
+</html>
